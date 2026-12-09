@@ -42,6 +42,16 @@ class MainActivity : AppCompatActivity() {
     private var visibleStations: List<RadioStation> = emptyList()
     private var selected: RadioStation? = null
     private var sortMode = 0
+    private var activeGenre = "all"
+    private val genreButtons = linkedMapOf<String, TextView>()
+    private lateinit var featuredShelf: LinearLayout
+    private lateinit var stationCount: TextView
+    private var miniPlayer: LinearLayout? = null
+    private var miniTitle: TextView? = null
+    private var miniSubtitle: TextView? = null
+    private var miniPlay: TextView? = null
+    private var miniStation: RadioStation? = null
+    private var miniIsPlaying = false
     private val importM3u = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> handleImportedUri(uri) }
     private val importM3uLegacy = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri -> handleImportedUri(uri) }
     private fun handleImportedUri(uri: android.net.Uri?) {
@@ -114,6 +124,7 @@ class MainActivity : AppCompatActivity() {
                     withContext(Dispatchers.IO) { RadioQueue.setStations(this@MainActivity, allStations) }
                     status.text = getString(R.string.catalog_loaded, allStations.size, state.source) + if (state.insecureTransport) " · " + getString(R.string.http_catalog_warning) else ""
                     filter(search.text.toString())
+                    renderFeatured()
                     if (!autoConnected && prefs.getBoolean("autoconnect", false)) {
                         autoConnected = true
                         RadioQueue.last(this@MainActivity)?.let { startPlayer(it) }
@@ -124,37 +135,183 @@ class MainActivity : AppCompatActivity() {
         loadStations(false)
     }
 
+
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(8)); setBackgroundColor(if (isNight()) Color.rgb(18,19,24) else Color.rgb(247,248,252)) }
+        val dark = isNight()
+        val bg = Color.parseColor(if (dark) "#0B0D11" else "#EFF2F6")
+        val surface = Color.parseColor(if (dark) "#12161F" else "#FFFFFF")
+        val accent = Color.parseColor(if (dark) "#F5A623" else "#D97706")
+        val primaryText = Color.parseColor(if (dark) "#F3F5F8" else "#111622")
+        val secondaryText = Color.parseColor(if (dark) "#A0AAB8" else "#4B5568")
+        val muted = Color.parseColor(if (dark) "#687385" else "#7C8698")
+        val line = Color.parseColor(if (dark) "#292F3A" else "#DCE2EA")
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(5)); setBackgroundColor(bg) }
+
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(TextView(this).apply { text = getString(R.string.stations); textSize = 22f; setTextColor(if (isNight()) Color.WHITE else Color.BLACK); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
-        val settings = Button(this).apply { text = "⚙"; setOnClickListener { showSettings() } }
-        val favoritesButton = Button(this).apply { text = "★"; contentDescription = getString(R.string.favorites); setOnClickListener { showFavorites() } }
-        header.addView(favoritesButton)
-        val history = Button(this).apply { text = getString(R.string.history); setOnClickListener { showHistory() } }
-        header.addView(history)
-        val import = Button(this).apply { text = getString(R.string.import_m3u); setOnClickListener { launchM3uImport() } }
-        header.addView(import)
-        header.addView(settings); root.addView(header)
-        val sort = Spinner(this)
-        sort.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, arrayOf(getString(R.string.sort_popular), getString(R.string.sort_alphabet), getString(R.string.sort_genre)))
-        sort.setSelection(sortMode)
-        sort.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { sortMode = position; filter(search.text.toString()) }
+        header.addView(TextView(this).apply {
+            text = "◉"; textSize = 23f; gravity = Gravity.CENTER; setTextColor(accent)
+            setBackgroundDrawable(rounded(surface, 13, line)); layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
+        })
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        brand.addView(TextView(this).apply { text = "Internet Radio"; textSize = 20f; setTextColor(primaryText); typeface = android.graphics.Typeface.DEFAULT_BOLD })
+        brand.addView(TextView(this).apply { text = "HI-FI RADIO PLAYER"; textSize = 9f; letterSpacing = 0.12f; setTextColor(muted); typeface = android.graphics.Typeface.DEFAULT_BOLD })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "+ M3U"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(primaryText)
+            setPadding(dp(12), dp(9), dp(12), dp(9)); setBackgroundDrawable(rounded(surface, 10, line))
+            setOnClickListener { launchM3uImport() }
+        })
+        root.addView(header)
+
+        val statusRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(10), 0, dp(9)) }
+        statusRow.addView(View(this).apply { setBackgroundDrawable(rounded(Color.parseColor("#2EE59D"), 50, Color.TRANSPARENT)); layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)) })
+        status = TextView(this).apply { text = getString(R.string.loading); textSize = 11f; setTextColor(secondaryText); setPadding(dp(7), 0, 0, 0) }
+        statusRow.addView(status); root.addView(statusRow)
+
+        search = EditText(this).apply {
+            hint = getString(R.string.search_hint); setSingleLine(true); textSize = 14f
+            setTextColor(primaryText); setHintTextColor(muted); setPadding(dp(14), 0, dp(12), 0)
+            background = rounded(surface, 14, line)
+            addTextChangedListener(SimpleTextWatcher { filter(it) })
         }
-        root.addView(sort, LinearLayout.LayoutParams(-1, dp(44)))
-        search = EditText(this).apply { hint = getString(R.string.search_hint); isSingleLine = true; addTextChangedListener(SimpleTextWatcher { filter(it) }) }
-        root.addView(search, LinearLayout.LayoutParams(-1, dp(50)))
-        status = TextView(this).apply { textSize = 12f; setTextColor(if (isNight()) 0xFFFFCC80.toInt() else 0xFF795548.toInt()) }
-        root.addView(status)
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })
+
+        val genreScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val genreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        listOf("all" to "Все", "pop" to "Поп", "rock" to "Рок", "jazz" to "Джаз", "electronic" to "Электроника", "classical" to "Классика", "retro" to "Ретро", "news" to "Новости").forEach { pair ->
+            val chip = TextView(this).apply {
+                text = pair.second; textSize = 12f; gravity = Gravity.CENTER; setPadding(dp(13), dp(8), dp(13), dp(8))
+                setOnClickListener { activeGenre = pair.first; updateGenreChips(); filter(search.text.toString()) }
+            }
+            genreButtons[pair.first] = chip
+            genreRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(7) })
+        }
+        genreScroll.addView(genreRow); root.addView(genreScroll, LinearLayout.LayoutParams(-1, dp(40)))
+        updateGenreChips()
+
+        root.addView(TextView(this).apply {
+            text = "HI-FI ПОДБОРКА"; textSize = 10f; letterSpacing = 0.1f; setTextColor(muted)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD; setPadding(dp(1), dp(7), 0, dp(6))
+        })
+        featuredShelf = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(featuredShelf) }, LinearLayout.LayoutParams(-1, dp(104)))
+        renderFeatured()
+
+        val sortRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(7)) }
+        stationCount = TextView(this).apply { text = "СТАНЦИИ"; textSize = 10f; letterSpacing = 0.08f; setTextColor(muted); typeface = android.graphics.Typeface.DEFAULT_BOLD }
+        sortRow.addView(stationCount, LinearLayout.LayoutParams(0, -2, 1f))
+        listOf("Популярные", "А–Я", "Жанр").forEachIndexed { index, label ->
+            sortRow.addView(TextView(this).apply {
+                text = label; textSize = 10.5f; gravity = Gravity.CENTER; tag = index; setPadding(dp(8), dp(6), dp(8), dp(6))
+                setOnClickListener { sortMode = index; updateSortButtons(sortRow); filter(search.text.toString()) }
+            })
+        }
+        root.addView(sortRow); updateSortButtons(sortRow)
+
         swipe = SwipeRefreshLayout(this)
-        list = ListView(this).apply { dividerHeight = dp(8); divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); setBackgroundColor(Color.TRANSPARENT); clipToPadding = false }
+        list = ListView(this).apply {
+            dividerHeight = dp(7); divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            setBackgroundColor(Color.TRANSPARENT); clipToPadding = false; setPadding(0, dp(2), 0, dp(5))
+        }
         adapter = StationAdapter(); list.adapter = adapter
-        swipe.addView(list); swipe.setOnRefreshListener { loadStations(true) }
+        swipe.addView(list); swipe.setColorSchemeColors(accent); swipe.setOnRefreshListener { loadStations(true) }
         root.addView(swipe, LinearLayout.LayoutParams(-1, 0, 1f))
         list.setOnItemClickListener { _, _, position, _ -> openStation(visibleStations[position]) }
+
+        miniPlayer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), dp(8), dp(10), dp(8))
+            setBackgroundDrawable(rounded(if (dark) Color.parseColor("#161C28") else Color.WHITE, 15, line))
+            visibility = View.GONE; setOnClickListener { miniStation?.let { openStation(it) } }
+        }
+        miniPlayer!!.addView(TextView(this).apply { text = "♫"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(accent); layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)) })
+        val miniInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0) }
+        miniTitle = TextView(this).apply { textSize = 13f; setTextColor(primaryText); typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1 }
+        miniSubtitle = TextView(this).apply { textSize = 10f; setTextColor(muted); maxLines = 1 }
+        miniInfo.addView(miniTitle); miniInfo.addView(miniSubtitle)
+        miniPlayer!!.addView(miniInfo, LinearLayout.LayoutParams(0, -2, 1f))
+        miniPlay = TextView(this).apply {
+            text = "▶"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(accent); layoutParams = LinearLayout.LayoutParams(dp(42), dp(40))
+            setOnClickListener {
+                val station = miniStation ?: return@setOnClickListener
+                if (miniIsPlaying) { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_PAUSE)); miniIsPlaying = false; text = "▶" }
+                else { startPlayer(station); miniIsPlaying = true; text = "Ⅱ" }
+            }
+        }
+        miniPlayer!!.addView(miniPlay)
+        root.addView(miniPlayer, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(7); bottomMargin = dp(7) })
+
+        val nav = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(5), 0, dp(2)); setBackgroundDrawable(rounded(surface, 15, line)) }
+        listOf("◉" to "Радио", "★" to "Избранное", "◷" to "История", "⚙" to "Настройки").forEachIndexed { index, item ->
+            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(3), 0, dp(3)) }
+            cell.addView(TextView(this).apply { text = item.first; textSize = 18f; gravity = Gravity.CENTER; setTextColor(if (index == 0) accent else muted) })
+            cell.addView(TextView(this).apply { text = item.second; textSize = 9f; gravity = Gravity.CENTER; setTextColor(if (index == 0) accent else muted) })
+            cell.setOnClickListener { when (index) { 1 -> showFavorites(); 2 -> showHistory(); 3 -> showSettings() } }
+            nav.addView(cell, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        root.addView(nav, LinearLayout.LayoutParams(-1, dp(48)))
         setContentView(root)
+    }
+
+    private fun rounded(fill: Int, radius: Int, stroke: Int): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat(); setStroke(dp(1), stroke) }
+
+    private fun updateGenreChips() {
+        val dark = isNight()
+        val accent = Color.parseColor(if (dark) "#F5A623" else "#D97706")
+        val surface = Color.parseColor(if (dark) "#12161F" else "#FFFFFF")
+        val line = Color.parseColor(if (dark) "#292F3A" else "#DCE2EA")
+        val muted = Color.parseColor(if (dark) "#A0AAB8" else "#4B5568")
+        genreButtons.forEach { (key, view) ->
+            val active = key == activeGenre
+            view.setTextColor(if (active) Color.parseColor("#0B0D11") else muted)
+            view.setBackgroundDrawable(rounded(if (active) accent else surface, 30, if (active) accent else line))
+            view.typeface = android.graphics.Typeface.create("sans-serif", if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+    }
+
+    private fun updateSortButtons(row: LinearLayout) {
+        val accent = Color.parseColor(if (isNight()) "#F5A623" else "#D97706")
+        val muted = Color.parseColor(if (isNight()) "#687385" else "#7C8698")
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i) as? TextView ?: continue
+            val index = child.tag as? Int ?: continue
+            child.setTextColor(if (index == sortMode) accent else muted)
+            child.typeface = android.graphics.Typeface.create("sans-serif", if (index == sortMode) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        }
+    }
+
+    private fun renderFeatured() {
+        if (!::featuredShelf.isInitialized) return
+        featuredShelf.removeAllViews()
+        val dark = isNight()
+        val surface = Color.parseColor(if (dark) "#12161F" else "#FFFFFF")
+        val line = Color.parseColor(if (dark) "#292F3A" else "#DCE2EA")
+        val titleColor = Color.parseColor(if (dark) "#F3F5F8" else "#111622")
+        val muted = Color.parseColor(if (dark) "#687385" else "#7C8698")
+        allStations.filter { it.bitrate >= 192 }.sortedWith(compareByDescending<RadioStation> { it.bitrate }.thenByDescending { it.clickcount }).take(6).forEach { station ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(11), dp(9), dp(11), dp(8)); setBackgroundDrawable(rounded(surface, 14, line))
+                setOnClickListener { openStation(station) }
+            }
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val artwork = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)); scaleType = ImageView.ScaleType.CENTER_CROP }
+            FaviconLoader.load(station.favicon, artwork); top.addView(artwork)
+            top.addView(TextView(this).apply {
+                text = "${station.bitrate}k"; textSize = 9f; setTextColor(Color.parseColor("#2EE59D")); gravity = Gravity.CENTER
+                setPadding(dp(6), dp(3), dp(6), dp(3)); setBackgroundDrawable(rounded(Color.parseColor(if (dark) "#203B35" else "#E0F5EC"), 6, Color.TRANSPARENT))
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) }
+            })
+            card.addView(top)
+            card.addView(TextView(this).apply { text = station.name; textSize = 12f; setTextColor(titleColor); typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, dp(2)) })
+            card.addView(TextView(this).apply { text = "${station.codec} · ${station.groupTitle ?: "Hi-Fi"}"; textSize = 9f; setTextColor(muted); maxLines = 1 })
+            featuredShelf.addView(card, LinearLayout.LayoutParams(dp(150), -1).apply { rightMargin = dp(8) })
+        }
+    }
+
+    private fun updateMiniPlayer(station: RadioStation) {
+        miniStation = station; miniTitle?.text = station.name
+        miniSubtitle?.text = "${station.codec} · ${station.bitrate} kbps"
+        miniPlayer?.visibility = View.VISIBLE; miniIsPlaying = true; miniPlay?.text = "Ⅱ"
     }
 
     private fun loadStations(force: Boolean) {
@@ -163,13 +320,29 @@ class MainActivity : AppCompatActivity() {
         viewModel.load(force)
     }
 
+
     private fun filter(query: String) {
-        val filtered = allStations.filter { it.name.contains(query, true) || (it.tags ?: "").contains(query, true) || (it.groupTitle ?: "").contains(query, true) }
+        val q = query.trim().toLowerCase()
+        val keywords = when (activeGenre) {
+            "pop" -> listOf("pop", "hit", "top 40", "russian")
+            "rock" -> listOf("rock", "metal", "indie", "punk", "alternative", "grunge")
+            "jazz" -> listOf("jazz", "lounge", "chill", "acoustic", "relax")
+            "electronic" -> listOf("electronic", "dance", "club", "house", "ambient", "deep")
+            "classical" -> listOf("classical", "classic", "symphony", "piano", "opera", "instrumental")
+            "retro" -> listOf("retro", "80s", "90s", "70s", "disco", "oldies")
+            "news" -> listOf("news", "talk", "business", "culture")
+            else -> emptyList()
+        }
+        val filtered = allStations.filter { station ->
+            val hay = "${station.name} ${station.tags.orEmpty()} ${station.groupTitle.orEmpty()} ${station.codec}".toLowerCase()
+            (q.isEmpty() || hay.contains(q)) && (keywords.isEmpty() || keywords.any { hay.contains(it) })
+        }
         visibleStations = when (sortMode) {
-            1 -> filtered.sortedBy { it.name.lowercase() }
-            2 -> filtered.sortedBy { (it.groupTitle ?: it.tags ?: "").lowercase() }
+            1 -> filtered.sortedBy { it.name.toLowerCase() }
+            2 -> filtered.sortedBy { (it.groupTitle ?: it.tags ?: "").toLowerCase() }
             else -> filtered.sortedByDescending { it.clickcount }
         }
+        if (::stationCount.isInitialized) stationCount.text = "СТАНЦИИ · ${visibleStations.size}"
         adapter.notifyDataSetChanged()
     }
 
@@ -179,6 +352,7 @@ class MainActivity : AppCompatActivity() {
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(24), dp(20), dp(24), dp(20)) }
         val icon = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(88), dp(88)); scaleType = ImageView.ScaleType.CENTER_CROP }
         FaviconLoader.load(station.favicon, icon); panel.addView(icon)
+        updateMiniPlayer(station)
         panel.addView(TextView(this).apply { text = station.name; textSize = 21f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(6)) })
         panel.addView(TextView(this).apply { text = listOfNotNull(station.tags?.takeIf { it.isNotBlank() }, station.codec, if (station.bitrate > 0) getString(R.string.station_bitrate, station.bitrate) else null).joinToString(" · "); gravity = Gravity.CENTER; textSize = 13f })
         val spectrum = SpectrumView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(116)); useDemo(); setStyle(prefs.getInt("visualizer_style", 0)) }
@@ -275,6 +449,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
     }
     private fun startPlayer(station: RadioStation) {
+        updateMiniPlayer(station)
         RadioQueue.setCurrent(this, station)
         rememberRecent(station)
         scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).addHistory(station) } }
