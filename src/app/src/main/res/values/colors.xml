@@ -1,8 +1,8 @@
 <resources>
-    <color name="radio_primary">#626BEA</color>
-    <color name="radio_accent">#36C9B0</color>
-    <color name="radio_background">#F7F8FC</color>
+    <color name="radio_primary">#F5A623</color>
+    <color name="radio_accent">#F5A623</color>
+    <color name="radio_background">#EFF2F6</color>
     <color name="radio_surface">#FFFFFF</color>
-    <color name="radio_text">#171923</color>
-    <color name="radio_outline">#22626BEA</color>
+    <color name="radio_text">#111622</color>
+    <color name="radio_outline">#1A0F172A</color>
 </resources>
