@@ -8,32 +8,47 @@ import ru.magix.internetradio.data.RadioStation
 object RadioQueue {
     private val gson = Gson()
     private const val PREFS = "radio_queue"
+    private val stationListType = object : TypeToken<List<RadioStation>>() {}.type
+
+    private fun decodeStations(json: String): List<RadioStation> {
+        return try {
+            gson.fromJson<List<RadioStation>>(json, stationListType) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun setStations(context: Context, stations: List<RadioStation>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("stations", gson.toJson(stations)).apply()
     }
+
     fun setCurrent(context: Context, station: RadioStation) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("current", station.stationuuid).apply()
     }
+
     fun last(context: Context): RadioStation? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val json = prefs.getString("stations", "[]") ?: "[]"
-        val list: List<RadioStation> = runCatching { gson.fromJson<List<RadioStation>>(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
+        val list = decodeStations(json)
         val current = prefs.getString("current", "")
         return list.firstOrNull { it.stationuuid == current }
     }
+
     fun current(context: Context): RadioStation? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val json = prefs.getString("stations", "[]") ?: "[]"
-        val list: List<RadioStation> = runCatching { gson.fromJson<List<RadioStation>>(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
+        val list = decodeStations(json)
         val current = prefs.getString("current", "")
         return list.firstOrNull { it.stationuuid == current } ?: list.firstOrNull()
     }
+
     fun next(context: Context): RadioStation? = move(context, 1)
     fun previous(context: Context): RadioStation? = move(context, -1)
+
     private fun move(context: Context, delta: Int): RadioStation? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val json = prefs.getString("stations", "[]") ?: "[]"
-        val list: List<RadioStation> = runCatching { gson.fromJson<List<RadioStation>>(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
+        val list = decodeStations(json)
         if (list.isEmpty()) return null
         val current = prefs.getString("current", "")
         val index = list.indexOfFirst { it.stationuuid == current }
