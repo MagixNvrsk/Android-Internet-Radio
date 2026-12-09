@@ -154,7 +154,7 @@ class MainActivity : AppCompatActivity() {
         })
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
         brand.addView(TextView(this).apply { text = "Internet Radio"; textSize = 20f; setTextColor(primaryText); typeface = android.graphics.Typeface.DEFAULT_BOLD })
-        brand.addView(TextView(this).apply { text = "HI-FI RADIO PLAYER"; textSize = 9f; letterSpacing = 0.12f; setTextColor(muted); typeface = android.graphics.Typeface.DEFAULT_BOLD })
+        brand.addView(TextView(this).apply { text = "HI-FI RADIO PLAYER"; textSize = 9f; if (Build.VERSION.SDK_INT >= 21) letterSpacing = 0.12f; setTextColor(muted); typeface = android.graphics.Typeface.DEFAULT_BOLD })
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(TextView(this).apply {
             text = "+ M3U"; textSize = 12f; gravity = Gravity.CENTER; setTextColor(primaryText)
@@ -171,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         search = EditText(this).apply {
             hint = getString(R.string.search_hint); setSingleLine(true); textSize = 14f
             setTextColor(primaryText); setHintTextColor(muted); setPadding(dp(14), 0, dp(12), 0)
-            background = rounded(surface, 14, line)
+            setBackgroundDrawable(rounded(surface, 14, line))
             addTextChangedListener(SimpleTextWatcher { filter(it) })
         }
         root.addView(search, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })
@@ -190,7 +190,7 @@ class MainActivity : AppCompatActivity() {
         updateGenreChips()
 
         root.addView(TextView(this).apply {
-            text = "HI-FI ПОДБОРКА"; textSize = 10f; letterSpacing = 0.1f; setTextColor(muted)
+            text = "HI-FI ПОДБОРКА"; textSize = 10f; if (Build.VERSION.SDK_INT >= 21) letterSpacing = 0.1f; setTextColor(muted)
             typeface = android.graphics.Typeface.DEFAULT_BOLD; setPadding(dp(1), dp(7), 0, dp(6))
         })
         featuredShelf = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -198,7 +198,7 @@ class MainActivity : AppCompatActivity() {
         renderFeatured()
 
         val sortRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(7)) }
-        stationCount = TextView(this).apply { text = "СТАНЦИИ"; textSize = 10f; letterSpacing = 0.08f; setTextColor(muted); typeface = android.graphics.Typeface.DEFAULT_BOLD }
+        stationCount = TextView(this).apply { text = "СТАНЦИИ"; textSize = 10f; if (Build.VERSION.SDK_INT >= 21) letterSpacing = 0.08f; setTextColor(muted); typeface = android.graphics.Typeface.DEFAULT_BOLD }
         sortRow.addView(stationCount, LinearLayout.LayoutParams(0, -2, 1f))
         listOf("Популярные", "А–Я", "Жанр").forEachIndexed { index, label ->
             sortRow.addView(TextView(this).apply {
