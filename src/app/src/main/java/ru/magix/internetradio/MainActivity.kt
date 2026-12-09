@@ -1,0 +1,391 @@
+package ru.magix.internetradio
+
+import android.Manifest
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import ru.magix.internetradio.data.RadioStation
+import ru.magix.internetradio.player.RadioPlayerService
+import ru.magix.internetradio.player.RadioQueue
+import ru.magix.internetradio.player.RadioRecordingService
+import ru.magix.internetradio.ui.FaviconLoader
+import ru.magix.internetradio.visualizer.SpectrumView
+import ru.magix.internetradio.ui.viewmodel.RadioViewModel
+import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+class MainActivity : AppCompatActivity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var prefs: SharedPreferences
+    private lateinit var viewModel: RadioViewModel
+    private lateinit var swipe: SwipeRefreshLayout
+    private lateinit var list: ListView
+    private lateinit var search: EditText
+    private lateinit var status: TextView
+    private lateinit var adapter: StationAdapter
+    private var allStations: List<RadioStation> = emptyList()
+    private var visibleStations: List<RadioStation> = emptyList()
+    private var selected: RadioStation? = null
+    private var sortMode = 0
+    private val importM3u = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> handleImportedUri(uri) }
+    private val importM3uLegacy = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri -> handleImportedUri(uri) }
+    private fun handleImportedUri(uri: android.net.Uri?) {
+        if (uri != null) scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                    ServiceLocator.repository(this@MainActivity).importM3u(it.readText())
+                }.orEmpty()
+            }
+            if (imported.isNotEmpty()) {
+                allStations = (imported + allStations).distinctBy { it.streamUrl.lowercase() }
+                withContext(Dispatchers.IO) {
+                    RadioQueue.setStations(this@MainActivity, allStations)
+                    ServiceLocator.repository(this@MainActivity).persistStations(imported)
+                }
+                filter(search.text.toString())
+                status.text = getString(R.string.import_success, imported.size)
+            } else Toast.makeText(this@MainActivity, R.string.import_empty, Toast.LENGTH_LONG).show()
+        }
+    }
+    private fun launchM3uImport() {
+        if (Build.VERSION.SDK_INT >= 19) importM3u.launch(arrayOf("audio/x-mpegurl", "application/x-mpegURL", "audio/mpegurl", "text/plain", "*/*"))
+        else importM3uLegacy.launch("*/*")
+    }
+    private val favorites = LinkedHashSet<String>()
+    private var currentSpectrum: SpectrumView? = null
+    private var visualizerDemoLabel: TextView? = null
+    private var lastAudioSessionId: Int = 0
+    private var pendingRecordStation: RadioStation? = null
+    private var recordingActive = false
+    private var autoConnected = false
+    private var recordButton: Button? = null
+    private val sessionReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            val id = intent?.getIntExtra(RadioPlayerService.EXTRA_SESSION_ID, 0) ?: 0
+            if (id != 0) { lastAudioSessionId = id; currentSpectrum?.attach(id); visualizerDemoLabel?.text = if (currentSpectrum?.isDemo() == true) getString(R.string.demo) + " · " + getString(R.string.demo_reason) else "" }
+            if (intent?.action == RadioPlayerService.ACTION_BUFFERING) {
+                status.text = if (intent.getBooleanExtra(RadioPlayerService.EXTRA_BUFFERING, false)) getString(R.string.buffering) else ""
+            }
+            if (intent?.action == RadioPlayerService.ACTION_ERROR) status.text = getString(R.string.stream_error)
+            if (intent?.action == RadioRecordingService.ACTION_STATE) {
+                recordingActive = intent.getBooleanExtra(RadioRecordingService.EXTRA_ACTIVE, false)
+                recordButton?.text = getString(if (recordingActive) R.string.record_stop else R.string.record_start)
+                status.text = getString(if (recordingActive) R.string.recording else if (intent.getBooleanExtra(RadioRecordingService.EXTRA_ERROR, false)) R.string.recording_error else R.string.recording_stopped)
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = getSharedPreferences("radio_settings", MODE_PRIVATE)
+        applyTheme()
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 23) WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !isNight()
+        if (Build.VERSION.SDK_INT >= 26) { WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isNight(); window.navigationBarColor = if (isNight()) Color.rgb(18, 19, 24) else Color.rgb(247, 248, 252) }
+        if (Build.VERSION.SDK_INT >= 21) window.statusBarColor = if (isNight()) Color.rgb(18, 19, 24) else Color.rgb(247, 248, 252)
+        viewModel = ViewModelProvider(this)[RadioViewModel::class.java]
+        favorites.addAll(readStringSet("favorites"))
+        buildUi()
+        scope.launch { runCatching { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).favoriteIds() } }.getOrNull()?.let { favorites.clear(); favorites.addAll(it); adapter.notifyDataSetChanged() } }
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 78)
+        }
+        val filter = android.content.IntentFilter().apply { addAction(RadioPlayerService.ACTION_SESSION); addAction(RadioPlayerService.ACTION_BUFFERING); addAction(RadioPlayerService.ACTION_ERROR); addAction(RadioRecordingService.ACTION_STATE) }
+        ContextCompat.registerReceiver(this, sessionReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        scope.launch {
+            viewModel.state.collect { state ->
+                swipe.isRefreshing = state.loading
+                if (state.stations.isNotEmpty()) {
+                    allStations = state.stations
+                    withContext(Dispatchers.IO) { RadioQueue.setStations(this@MainActivity, allStations) }
+                    status.text = getString(R.string.catalog_loaded, allStations.size, state.source) + if (state.insecureTransport) " · " + getString(R.string.http_catalog_warning) else ""
+                    filter(search.text.toString())
+                    if (!autoConnected && prefs.getBoolean("autoconnect", false)) {
+                        autoConnected = true
+                        RadioQueue.last(this@MainActivity)?.let { startPlayer(it) }
+                    }
+                } else if (state.error != null) status.text = getString(R.string.network_error)
+            }
+        }
+        loadStations(false)
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(12), dp(16), dp(8)); setBackgroundColor(if (isNight()) Color.rgb(18,19,24) else Color.rgb(247,248,252)) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply { text = getString(R.string.stations); textSize = 22f; setTextColor(if (isNight()) Color.WHITE else Color.BLACK); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
+        val settings = Button(this).apply { text = "⚙"; setOnClickListener { showSettings() } }
+        val favoritesButton = Button(this).apply { text = "★"; contentDescription = getString(R.string.favorites); setOnClickListener { showFavorites() } }
+        header.addView(favoritesButton)
+        val history = Button(this).apply { text = getString(R.string.history); setOnClickListener { showHistory() } }
+        header.addView(history)
+        val import = Button(this).apply { text = getString(R.string.import_m3u); setOnClickListener { launchM3uImport() } }
+        header.addView(import)
+        header.addView(settings); root.addView(header)
+        val sort = Spinner(this)
+        sort.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, arrayOf(getString(R.string.sort_popular), getString(R.string.sort_alphabet), getString(R.string.sort_genre)))
+        sort.setSelection(sortMode)
+        sort.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { sortMode = position; filter(search.text.toString()) }
+        }
+        root.addView(sort, LinearLayout.LayoutParams(-1, dp(44)))
+        search = EditText(this).apply { hint = getString(R.string.search_hint); singleLine = true; addTextChangedListener(SimpleTextWatcher { filter(it) }) }
+        root.addView(search, LinearLayout.LayoutParams(-1, dp(50)))
+        status = TextView(this).apply { textSize = 12f; setTextColor(if (isNight()) 0xFFFFCC80.toInt() else 0xFF795548.toInt()) }
+        root.addView(status)
+        swipe = SwipeRefreshLayout(this)
+        list = ListView(this).apply { dividerHeight = dp(8); divider = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); setBackgroundColor(Color.TRANSPARENT); clipToPadding = false }
+        adapter = StationAdapter(); list.adapter = adapter
+        swipe.addView(list); swipe.setOnRefreshListener { loadStations(true) }
+        root.addView(swipe, LinearLayout.LayoutParams(-1, 0, 1f))
+        list.setOnItemClickListener { _, _, position, _ -> openStation(visibleStations[position]) }
+        setContentView(root)
+    }
+
+    private fun loadStations(force: Boolean) {
+        swipe.isRefreshing = true
+        status.text = getString(R.string.loading)
+        viewModel.load(force)
+    }
+
+    private fun filter(query: String) {
+        val filtered = allStations.filter { it.name.contains(query, true) || (it.tags ?: "").contains(query, true) || (it.groupTitle ?: "").contains(query, true) }
+        visibleStations = when (sortMode) {
+            1 -> filtered.sortedBy { it.name.lowercase() }
+            2 -> filtered.sortedBy { (it.groupTitle ?: it.tags ?: "").lowercase() }
+            else -> filtered.sortedByDescending { it.clickcount }
+        }
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun openStation(station: RadioStation) {
+        currentSpectrum?.release()
+        selected = station
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(24), dp(20), dp(24), dp(20)) }
+        val icon = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(88), dp(88)); scaleType = ImageView.ScaleType.CENTER_CROP }
+        FaviconLoader.load(station.favicon, icon); panel.addView(icon)
+        panel.addView(TextView(this).apply { text = station.name; textSize = 21f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(6)) })
+        panel.addView(TextView(this).apply { text = listOfNotNull(station.tags?.takeIf { it.isNotBlank() }, station.codec, if (station.bitrate > 0) getString(R.string.station_bitrate, station.bitrate) else null).joinToString(" · "); gravity = Gravity.CENTER; textSize = 13f })
+        val spectrum = SpectrumView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(116)); useDemo(); setStyle(prefs.getInt("visualizer_style", 0)) }
+        val visualizerStyle = Spinner(this)
+        visualizerStyle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, arrayOf(getString(R.string.visualizer_spectrum), getString(R.string.visualizer_wave), getString(R.string.visualizer_radial), getString(R.string.visualizer_particles)))
+        visualizerStyle.setSelection(prefs.getInt("visualizer_style", 0).coerceIn(0, 3))
+        visualizerStyle.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { spectrum.setStyle(position); prefs.edit().putInt("visualizer_style", position).apply(); scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("visualizer_style", position.toString()) } } }
+        }
+        panel.addView(visualizerStyle)
+        currentSpectrum = spectrum
+        panel.addView(spectrum)
+        visualizerDemoLabel = TextView(this).apply { text = if (spectrum.isDemo()) getString(R.string.demo) + " · " + getString(R.string.demo_reason) else ""; textSize = 10f; gravity = Gravity.CENTER }; panel.addView(visualizerDemoLabel)
+        if (Build.VERSION.SDK_INT >= 23 && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED && lastAudioSessionId != 0) spectrum.attach(lastAudioSessionId)
+        if (Build.VERSION.SDK_INT >= 23 && ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.visualizer_permission_title)
+                .setMessage(R.string.visualizer_permission)
+                .setPositiveButton(R.string.allow) { _, _ -> ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 77) }
+                .setNegativeButton(R.string.not_now, null).show()
+        }
+        if (station.streamUrl.startsWith("http://", true)) panel.addView(TextView(this).apply { text = getString(R.string.http_warning); setTextColor(0xFFFF9800.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) })
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        val play = Button(this).apply { text = getString(R.string.play); setOnClickListener { startPlayer(station) } }
+        panel.addView(play)
+        val navigation = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        navigation.addView(Button(this@MainActivity).apply { text = "|◀"; setOnClickListener { sendPlayerAction(RadioPlayerService.ACTION_PREVIOUS) } })
+        navigation.addView(Button(this@MainActivity).apply { text = "▶|"; setOnClickListener { sendPlayerAction(RadioPlayerService.ACTION_NEXT) } })
+        panel.addView(navigation)
+        val pause = Button(this).apply { text = getString(R.string.pause); setOnClickListener { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_PAUSE)) } }
+        panel.addView(pause)
+        val stop = Button(this).apply { text = getString(R.string.stop); setOnClickListener { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_STOP)); dialog.dismiss() } }
+        panel.addView(stop)
+        val favorite = Button(this).apply { text = if (favorites.contains(station.stationuuid)) getString(R.string.remove_favorite) else getString(R.string.favorite); setOnClickListener { chooseFavoriteGroup(station, this) } }
+        panel.addView(favorite)
+        val recordControl = Button(this).apply {
+            text = getString(if (recordingActive) R.string.record_stop else R.string.record_start)
+            setOnClickListener {
+                if (recordingActive) startService(Intent(this@MainActivity, RadioRecordingService::class.java).setAction(RadioRecordingService.ACTION_STOP))
+                else if (Build.VERSION.SDK_INT in 23..28 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                    pendingRecordStation = station
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 79)
+                } else startRecording(station)
+            }
+        }
+        recordButton = recordControl
+        panel.addView(recordControl)
+        val sleep = Button(this).apply {
+            text = getString(R.string.sleep_timer)
+            setOnClickListener {
+                val labels = resources.getStringArray(R.array.sleep_timer_options)
+                val minutes = intArrayOf(0, 15, 30, 45, 60, 90)
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.sleep_timer)
+                    .setItems(labels) { _, which -> if (RadioPlayerService.isRunning) { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_SLEEP_TIMER).putExtra(RadioPlayerService.EXTRA_SLEEP_MINUTES, minutes[which])); Toast.makeText(this@MainActivity, if (which == 0) R.string.timer_cancelled else getString(R.string.timer_set, minutes[which]), Toast.LENGTH_SHORT).show() } else Toast.makeText(this@MainActivity, R.string.play_first, Toast.LENGTH_SHORT).show() }.show()
+            }
+        }
+        panel.addView(sleep)
+        val eq = Spinner(this)
+        eq.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, arrayOf(getString(R.string.eq_normal), getString(R.string.eq_classical), getString(R.string.eq_dance), getString(R.string.eq_hiphop), getString(R.string.eq_jazz), getString(R.string.eq_pop), getString(R.string.eq_rock)))
+        eq.setSelection(prefs.getInt("eq_preset", 0).coerceIn(0, 6))
+        eq.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                prefs.edit().putInt("eq_preset", position).apply()
+                scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("eq_preset", position.toString()) } }
+                if (RadioPlayerService.isRunning) startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_EQUALIZER).putExtra(RadioPlayerService.EXTRA_EQ_PRESET, position))
+            }
+        }
+        panel.addView(eq)
+        if (Build.VERSION.SDK_INT >= 19) {
+            val boost = CheckBox(this).apply {
+                text = getString(R.string.volume_boost)
+                isChecked = prefs.getBoolean("boost", false)
+                setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("boost", checked).apply(); scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("boost", checked.toString()) } }; if (RadioPlayerService.isRunning) startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_BOOST).putExtra(RadioPlayerService.EXTRA_BOOST, checked)) }
+            }
+            panel.addView(boost)
+        }
+        val playerScroll = ScrollView(this).apply { isFillViewport = true; addView(panel) }
+        dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(station.name).setView(playerScroll).setNegativeButton(R.string.cancel, null).create()
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+    private fun sendPlayerAction(action: String) {
+        val intent = Intent(this, RadioPlayerService::class.java).setAction(action)
+        if (Build.VERSION.SDK_INT >= 26 && action != RadioPlayerService.ACTION_PAUSE && action != RadioPlayerService.ACTION_STOP) ContextCompat.startForegroundService(this, intent)
+        else startService(intent)
+    }
+    private fun startRecording(station: RadioStation) {
+        val intent = Intent(this, RadioRecordingService::class.java).setAction(RadioRecordingService.ACTION_START)
+            .putExtra(RadioRecordingService.EXTRA_URL, station.streamUrl)
+            .putExtra(RadioRecordingService.EXTRA_NAME, station.name)
+            .putExtra(RadioRecordingService.EXTRA_CODEC, station.codec.orEmpty())
+        if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
+    }
+    private fun startPlayer(station: RadioStation) {
+        RadioQueue.setCurrent(this, station)
+        rememberRecent(station)
+        scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).addHistory(station) } }
+        val intent = Intent(this, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_PLAY)
+            .putExtra(RadioPlayerService.EXTRA_URL, station.streamUrl).putExtra(RadioPlayerService.EXTRA_NAME, station.name)
+        if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
+        Toast.makeText(this, getString(R.string.connecting_station, station.name), Toast.LENGTH_SHORT).show()
+    }
+    private fun rememberRecent(station: RadioStation) {
+        val recent = JSONArray(prefs.getString("recent", "[]"))
+        val values = (0 until recent.length()).map { recent.optString(it) }.filter { it != station.stationuuid }.toMutableList()
+        values.add(0, station.stationuuid)
+        prefs.edit().putString("recent", JSONArray(values.take(50)).toString()).apply()
+    }
+    private fun chooseFavoriteGroup(station: RadioStation, button: Button) {
+        if (favorites.contains(station.stationuuid)) {
+            toggleFavorite(station, null)
+            button.text = getString(R.string.favorite)
+            return
+        }
+        scope.launch {
+            val groups = withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).favoriteGroups() }.ifEmpty { listOf(getString(R.string.favorites)) }
+            val labels = groups + getString(R.string.create_group)
+            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.favorite_group)
+                .setItems(labels.toTypedArray()) { _, which ->
+                    if (which < groups.size) { toggleFavorite(station, groups[which]); button.text = getString(R.string.remove_favorite) }
+                    else {
+                        val field = EditText(this@MainActivity).apply { hint = getString(R.string.group_name) }
+                        androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.create_group).setView(field)
+                            .setPositiveButton(R.string.save) { _, _ -> val group = field.text.toString().trim().ifBlank { getString(R.string.favorites) }; toggleFavorite(station, group); button.text = getString(R.string.remove_favorite) }
+                            .setNegativeButton(R.string.cancel, null).show()
+                    }
+                }.setNegativeButton(R.string.cancel, null).show()
+        }
+    }
+    private fun toggleFavorite(station: RadioStation, group: String?) {
+        val added = favorites.add(station.stationuuid)
+        if (!added) favorites.remove(station.stationuuid)
+        prefs.edit().putString("favorites", JSONArray(favorites).toString()).apply()
+        scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).setFavorite(station, added, group ?: getString(R.string.favorites)) } }
+    }
+    private fun showFavorites() {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).favoriteStations() }
+            if (saved.isEmpty()) { Toast.makeText(this@MainActivity, R.string.favorites_empty, Toast.LENGTH_SHORT).show(); return@launch }
+            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.favorites)
+                .setItems(saved.map { "${it.second} · ${it.first.name}" }.toTypedArray()) { _, which -> startPlayer(saved[which].first) }.setNegativeButton(R.string.cancel, null).show()
+        }
+    }
+    private fun showHistory() {
+        scope.launch {
+            val recent = withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).recentStations() }
+            if (recent.isEmpty()) { Toast.makeText(this@MainActivity, R.string.history_empty, Toast.LENGTH_SHORT).show(); return@launch }
+            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.history)
+                .setItems(recent.map { it.name }.toTypedArray()) { _, which -> startPlayer(recent[which]) }.setNegativeButton(R.string.cancel, null).show()
+        }
+    }
+    private fun readStringSet(key: String): Set<String> = runCatching { val a = JSONArray(prefs.getString(key, "[]")); (0 until a.length()).map { a.getString(it) }.toSet() }.getOrDefault(emptySet())
+
+    private fun showSettings() {
+        val options = arrayOf(getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark))
+        val current = prefs.getInt("theme", 0)
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.settings)
+            .setSingleChoiceItems(options, current) { dialog, which -> prefs.edit().putInt("theme", which).apply(); dialog.dismiss(); applyTheme(); scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("theme", which.toString()) } }; recreate() }
+            .setNeutralButton(R.string.visualizer_settings) { _, _ -> showVisualizerSettings() }
+            .setPositiveButton(if (prefs.getBoolean("autoconnect", false)) R.string.autoconnect_on else R.string.autoconnect_off) { _, _ -> val enabled = !prefs.getBoolean("autoconnect", false); prefs.edit().putBoolean("autoconnect", enabled).apply(); scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("autoconnect", enabled.toString()) } } }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+    private fun showVisualizerSettings() {
+        val options = arrayOf(getString(R.string.visualizer_spectrum), getString(R.string.visualizer_wave), getString(R.string.visualizer_radial), getString(R.string.visualizer_particles))
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.visualizer_settings)
+            .setSingleChoiceItems(options, prefs.getInt("visualizer_style", 0)) { dialog, which -> prefs.edit().putInt("visualizer_style", which).apply(); scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("visualizer_style", which.toString()) } }; dialog.dismiss() }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+    private fun applyTheme() { AppCompatDelegate.setDefaultNightMode(when (prefs.getInt("theme", 0)) { 1 -> AppCompatDelegate.MODE_NIGHT_NO; 2 -> AppCompatDelegate.MODE_NIGHT_YES; else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM }) }
+    private fun isNight() = (resources.configuration.uiMode and 0x30) == 0x20
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 77 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED && lastAudioSessionId != 0) {
+            currentSpectrum?.attach(lastAudioSessionId)
+            visualizerDemoLabel?.text = if (currentSpectrum?.isDemo() == true) getString(R.string.demo) + " · " + getString(R.string.demo_reason) else ""
+        }
+        if (requestCode == 79 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) pendingRecordStation?.let { startRecording(it); pendingRecordStation = null }
+    }
+    override fun onDestroy() { runCatching { unregisterReceiver(sessionReceiver) }; currentSpectrum?.release(); scope.cancel(); super.onDestroy() }
+
+    private inner class StationAdapter : BaseAdapter() {
+        override fun getCount() = visibleStations.size
+        override fun getItem(position: Int) = visibleStations[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = convertView as? LinearLayout ?: LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)); setBackgroundResource(R.drawable.station_row_background)
+                addView(ImageView(this@MainActivity).apply { id = 101; layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); scaleType = ImageView.ScaleType.CENTER_CROP })
+                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0); layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(TextView(this@MainActivity).apply { id = 102; textSize = 16f; setTextColor(if (isNight()) Color.WHITE else Color.BLACK) }); addView(TextView(this@MainActivity).apply { id = 103; textSize = 12f; setTextColor(0xFF888888.toInt()) }) })
+                addView(TextView(this@MainActivity).apply { id = 104; text = "★"; textSize = 20f; setTextColor(0xFFFFB300.toInt()) })
+            }
+            val station = getItem(position)
+            FaviconLoader.load(station.favicon, row.findViewById(101))
+            row.findViewById<TextView>(102).text = station.name
+            row.findViewById<TextView>(103).text = station.tags?.take(70).orEmpty().ifBlank { station.country.orEmpty() }
+            row.findViewById<TextView>(104).visibility = if (favorites.contains(station.stationuuid)) View.VISIBLE else View.INVISIBLE
+            return row
+        }
+    }
+}
+
+private class SimpleTextWatcher(private val changed: (String) -> Unit) : android.text.TextWatcher {
+    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { changed(s?.toString().orEmpty()) }
+    override fun afterTextChanged(s: android.text.Editable?) {}
+}
