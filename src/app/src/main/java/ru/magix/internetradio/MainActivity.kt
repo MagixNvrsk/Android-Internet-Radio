@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) { sortMode = position; filter(search.text.toString()) }
         }
         root.addView(sort, LinearLayout.LayoutParams(-1, dp(44)))
-        search = EditText(this).apply { hint = getString(R.string.search_hint); singleLine = true; addTextChangedListener(SimpleTextWatcher { filter(it) }) }
+        search = EditText(this).apply { hint = getString(R.string.search_hint); isSingleLine = true; addTextChangedListener(SimpleTextWatcher { filter(it) }) }
         root.addView(search, LinearLayout.LayoutParams(-1, dp(50)))
         status = TextView(this).apply { textSize = 12f; setTextColor(if (isNight()) 0xFFFFCC80.toInt() else 0xFF795548.toInt()) }
         root.addView(status)
@@ -233,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                 val labels = resources.getStringArray(R.array.sleep_timer_options)
                 val minutes = intArrayOf(0, 15, 30, 45, 60, 90)
                 androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.sleep_timer)
-                    .setItems(labels) { _, which -> if (RadioPlayerService.isRunning) { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_SLEEP_TIMER).putExtra(RadioPlayerService.EXTRA_SLEEP_MINUTES, minutes[which])); Toast.makeText(this@MainActivity, if (which == 0) R.string.timer_cancelled else getString(R.string.timer_set, minutes[which]), Toast.LENGTH_SHORT).show() } else Toast.makeText(this@MainActivity, R.string.play_first, Toast.LENGTH_SHORT).show() }.show()
+                    .setItems(labels) { _, which -> if (RadioPlayerService.isRunning) { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_SLEEP_TIMER).putExtra(RadioPlayerService.EXTRA_SLEEP_MINUTES, minutes[which])); Toast.makeText(this@MainActivity, if (which == 0) getString(R.string.timer_cancelled) else getString(R.string.timer_set, minutes[which]), Toast.LENGTH_SHORT).show() } else Toast.makeText(this@MainActivity, R.string.play_first, Toast.LENGTH_SHORT).show() }.show()
             }
         }
         panel.addView(sleep)
