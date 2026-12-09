@@ -47,7 +47,9 @@ jobs:
 
       - name: Align dependencies with Expo SDK
         working-directory: prototype-expo
-        run: npx expo install --fix
+        run: |
+          npx expo install --fix
+          npx expo install expo-font react-native-worklets
 
       - name: TypeScript check
         working-directory: prototype-expo
