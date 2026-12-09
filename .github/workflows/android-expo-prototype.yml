@@ -45,6 +45,10 @@ jobs:
         working-directory: prototype-expo
         run: npm ci --no-audit --no-fund
 
+      - name: Align dependencies with Expo SDK
+        working-directory: prototype-expo
+        run: npx expo install --fix
+
       - name: TypeScript check
         working-directory: prototype-expo
         run: npm run typecheck
