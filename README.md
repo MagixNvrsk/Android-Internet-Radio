@@ -11,6 +11,25 @@
 - Каталог Radio Browser (M3U + JSON fallback); Android MediaPlayer в foreground service.
 - SDK конфигурация: min 15 / target 34 / compile 34.
 
+## Сборка через GitHub Actions
+
+В репозитории добавлены два workflow:
+
+| Workflow | Назначение | Результат |
+|---|---|---|
+| **Native Android APK** | Нативный Kotlin-проект из `src/`, Gradle 8.7, Android SDK 34, unit-тесты | APK для нативного приложения |
+| **Expo Prototype Android APK** | Expo-прототип из `prototype-expo/`, генерация Android-проекта и debug-сборка | APK-прототипа (не Android 4) |
+
+**Как запустить вручную:**
+1. Открой вкладку [Actions](https://github.com/MagixNvrsk/Android-Internet-Radio/actions).
+2. Выбери **Native Android APK** (для основного приложения) или **Expo Prototype Android APK**.
+3. Нажми **Run workflow** → **Run workflow**.
+4. Открой завершившийся запуск и скачай APK в разделе **Artifacts**.
+
+Сборка также автоматически запускается при изменениях соответствующих папок в ветке `main`. Артефакты хранятся 14 дней.
+
+**Важно:** нативная сборка запускает установленный на runner Gradle 8.7 напрямую, поскольку в `src/gradle/wrapper/` сейчас отсутствует `gradle-wrapper.jar`. Это позволяет CI собирать проект, но локальный запуск через `./gradlew` пока требует восстановления wrapper JAR. Успешный запуск workflow ещё не означает совместимость приложения с Android 4/API 15 — нужна отдельная проверка на устройстве.
+
 ## Структура
 ```text
 .
@@ -18,20 +37,23 @@
 ├── internetradio.zip
 ├── README.md
 ├── agent.md
+├── .github/workflows/
+│   ├── android-native.yml
+│   └── android-expo-prototype.yml
 ├── prototype-expo/           # Expo/React Native UI/feature prototype
-└── src/                       # native Kotlin Android application
-    ├── app/src/main/       # Kotlin, Manifest, ресурсы
-    ├── app/src/test/       # unit-тесты
+└── src/                      # native Kotlin Android application
+    ├── app/src/main/          # Kotlin, Manifest, ресурсы
+    ├── app/src/test/          # unit-тесты
     ├── app/build.gradle.kts
     ├── gradle/wrapper/
     ├── build.gradle.kts
     ├── settings.gradle.kts
     ├── gradlew
-    └── README.md           # технические подробности и ограничения
+    └── README.md              # технические подробности и ограничения
 ```
 
-## Сборка
-Нужны JDK 17 и Android SDK Platform 34. Команды запускать из `src/`:
+## Локальная сборка
+Нужны JDK 17 и Android SDK Platform 34. После восстановления официального Gradle wrapper JAR команды запускать из `src/`:
 ```bash
 ./gradlew assembleDebug
 ./gradlew test
@@ -48,4 +70,4 @@ Radio Browser с зеркалами/fallback, M3U parser, кэш и SAF импо
 В [prototype-expo/](prototype-expo/) распакована отдельная версия Expo/React Native. Она нужна как образец экранов и функций для последующего переноса в нативное Kotlin-приложение. Это **не** Android 4-сборка: Expo SDK 57 / React Native 0.86 рассчитаны на современные платформы. Конфигурация очищена от чужого Expo owner/project ID и получила собственные имя, slug и Android application ID. См. [инструкцию прототипа](prototype-expo/README.md).
 
 ## Статус качества
-v0.2 — development-состояние, не подтверждённый релиз. Наличие исходников и unit-тестов не подтверждает успешную сборку или работу на API 15/34. Необходимо выполнить Gradle build/test с Android SDK, устранить ошибки и проверить приложение на устройствах/эмуляторах.
+v0.2 — development-состояние, не подтверждённый релиз. Наличие исходников и workflow не подтверждает успешную сборку или работу на API 15/34. Результаты сборки следует проверять во вкладке Actions; затем необходимо проверить приложение на устройствах/эмуляторах.
