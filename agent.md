@@ -11,6 +11,7 @@
 - MediaPlayer допустим для поддержки старых API, если ExoPlayer не подходит; решение документировать.
 - Русский и английский интерфейс; строки — в ресурсах.
 - Архив `InternetRadio-v0.2.zip` сохранять. Рабочий Gradle-проект — в `src/`.
+- Отдельный Expo/React Native прототип находится в `prototype-expo/`. Использовать его только как reference для дизайна и сценариев; не переносить его зависимости в Kotlin-приложение и не считать его совместимым с Android 4.
 
 ## Требования к приложению
 
@@ -109,3 +110,12 @@
 6. Не удалять архив и не менять package name без запроса.
 7. Обновлять этот файл после значимого этапа: выполнено / заблокировано / осталось.
 8. Если нет SDK, устройства или сети — фиксировать блокер, не заявлять успешную проверку.
+
+
+## Отдельный Expo-прототип (`prototype-expo/`)
+- Распакован из `internetradio.zip`; исходники, экраны, компоненты, ресурсы, `package.json` и lockfile сохранены отдельно от Kotlin-проекта.
+- Конфигурация обновлена: app name `Internet Radio Prototype`, slug `internet-radio-prototype`, version `0.1.0`, Android application ID `ru.magix.internetradio.prototype`.
+- Удалены чужие Expo `owner`, EAS `projectId` и OTA updates URL. EAS-проект пока не привязан; для облачной APK-сборки сначала выполнить `npx eas-cli@latest init` под нужной Expo-учётной записью.
+- README с командами запуска и сборки находится в `prototype-expo/README.md`.
+- Проверка GitHub Actions: `npm ci` и `npx expo config --type public --json` выполнены успешно. Это подтверждает установку зависимостей и корректность Expo-конфигурации, но не APK-сборку и не runtime-проверку.
+- Для дальнейшей проверки прототипа выполнить `npm run typecheck`, `npx expo-doctor`, `npx expo export --platform android`; затем согласовать дизайн/функции с нативной реализацией в `src/`.
