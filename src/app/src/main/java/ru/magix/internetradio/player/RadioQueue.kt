@@ -17,14 +17,14 @@ object RadioQueue {
     fun last(context: Context): RadioStation? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val json = prefs.getString("stations", "[]") ?: "[]"
-        val list: List<RadioStation> = runCatching { gson.fromJson(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
+        val list: List<RadioStation> = runCatching { gson.fromJson<List<RadioStation>>(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
         val current = prefs.getString("current", "")
         return list.firstOrNull { it.stationuuid == current }
     }
     fun current(context: Context): RadioStation? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val json = prefs.getString("stations", "[]") ?: "[]"
-        val list: List<RadioStation> = runCatching { gson.fromJson(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
+        val list: List<RadioStation> = runCatching { gson.fromJson<List<RadioStation>>(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
         val current = prefs.getString("current", "")
         return list.firstOrNull { it.stationuuid == current } ?: list.firstOrNull()
     }
@@ -33,7 +33,7 @@ object RadioQueue {
     private fun move(context: Context, delta: Int): RadioStation? {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val json = prefs.getString("stations", "[]") ?: "[]"
-        val list: List<RadioStation> = runCatching { gson.fromJson(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
+        val list: List<RadioStation> = runCatching { gson.fromJson<List<RadioStation>>(json, object : TypeToken<List<RadioStation>>() {}.type) }.getOrDefault(emptyList())
         if (list.isEmpty()) return null
         val current = prefs.getString("current", "")
         val index = list.indexOfFirst { it.stationuuid == current }
