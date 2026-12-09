@@ -59,9 +59,9 @@
 ## Что осталось сделать
 
 ### P0 — сборка
-1. Проверить полноту Gradle wrapper. В архиве есть scripts и gradle-wrapper.properties; wrapper JAR может отсутствовать — если так, добавить официальный JAR.
-2. На JDK 17 + Android SDK 34 выполнить `./gradlew assembleDebug`, исправить compile/resource/manifest/dependency ошибки.
-3. Выполнить `./gradlew test`; расширить и исправить тесты.
+1. В `src/gradle/wrapper/` отсутствует `gradle-wrapper.jar`. Добавить официальный JAR, чтобы локальные `./gradlew` и `gradlew.bat` работали без обходных путей.
+2. Проверить workflow **Native Android APK**: он устанавливает Gradle 8.7 напрямую, Android SDK 34 и выполняет `gradle assembleDebug test` из `src/`. Исправить найденные ошибки компиляции/ресурсов/зависимостей.
+3. Проверить workflow **Expo Prototype Android APK** отдельно; он собирает только reference-прототип из `prototype-expo/`, не Android 4 приложение.
 4. Проверить minSdk транзитивных зависимостей. Если зависимость требует API выше 15 — подобрать совместимую версию или заменить. Декларация minSdk сама по себе не доказывает совместимость.
 5. Проверить runtime permissions и foreground-service поведение на API 26/28/29/31/33/34.
 
@@ -94,7 +94,8 @@
 - Android TV — отдельный backlog, не блокировать основной релиз.
 
 ## Известные ограничения
-- README v0.2 указывает, что полноценная сборка не подтверждена: в среде подготовки отсутствовали Android SDK и доступ к Gradle distribution.
+- GitHub Actions workflows добавлены, но до фактического завершения запусков APK не считать собранным.
+- В workflow нативного проекта Gradle запускается напрямую из-за отсутствующего wrapper JAR.
 - API 15 и API 34 эмуляторы/устройства не проверялись.
 - TLS на старых прошивках зависит от системных CA и MediaPlayer; HTTP fallback небезопасен.
 - Доступность MP3/AAC/AAC+ и Visualizer зависит от прошивки.
@@ -111,11 +112,10 @@
 7. Обновлять этот файл после значимого этапа: выполнено / заблокировано / осталось.
 8. Если нет SDK, устройства или сети — фиксировать блокер, не заявлять успешную проверку.
 
-
 ## Отдельный Expo-прототип (`prototype-expo/`)
 - Распакован из `internetradio.zip`; исходники, экраны, компоненты, ресурсы, `package.json` и lockfile сохранены отдельно от Kotlin-проекта.
 - Конфигурация обновлена: app name `Internet Radio Prototype`, slug `internet-radio-prototype`, version `0.1.0`, Android application ID `ru.magix.internetradio.prototype`.
-- Удалены чужие Expo `owner`, EAS `projectId` и OTA updates URL. EAS-проект пока не привязан; для облачной APK-сборки сначала выполнить `npx eas-cli@latest init` под нужной Expo-учётной записью.
+- Удалены чужие Expo `owner`, EAS `projectId` и OTA updates URL. EAS-проект не требуется для локальной APK-сборки на GitHub Actions.
+- `.github/workflows/android-expo-prototype.yml` устанавливает Node.js 22/JDK 17/Android SDK, запускает `npm ci`, TypeScript check, Expo Doctor, `expo prebuild` и Gradle debug APK build.
 - README с командами запуска и сборки находится в `prototype-expo/README.md`.
-- Проверка GitHub Actions: `npm ci` и `npx expo config --type public --json` выполнены успешно. Это подтверждает установку зависимостей и корректность Expo-конфигурации, но не APK-сборку и не runtime-проверку.
-- Для дальнейшей проверки прототипа выполнить `npm run typecheck`, `npx expo-doctor`, `npx expo export --platform android`; затем согласовать дизайн/функции с нативной реализацией в `src/`.
+- Ранее проверены `npm ci` и `npx expo config --type public --json`; это не подтверждает APK-сборку или runtime.
