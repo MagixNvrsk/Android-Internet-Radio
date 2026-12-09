@@ -94,7 +94,7 @@
 - Android TV — отдельный backlog, не блокировать основной релиз.
 
 ## Известные ограничения
-- GitHub Actions: нативный debug APK и unit-тесты успешно собраны в запуске [48392701614](https://github.com/MagixNvrsk/Android-Internet-Radio/actions/runs/48392701614); артефакт `internet-radio-native-debug` доступен до 23.12.2026. Следующие запуски после последних изменений workflow ещё проверяются.
+- GitHub Actions: нативный debug APK и unit-тесты успешно собраны в запусках [48392701614](https://github.com/MagixNvrsk/Android-Internet-Radio/actions/runs/48392701614) и [48393139286](https://github.com/MagixNvrsk/Android-Internet-Radio/actions/runs/48393139286); артефакт `internet-radio-native-debug` доступен до 23.12.2026. Следующие запуски после последних изменений workflow ещё проверяются.
 - Expo workflow прошёл npm ci, Expo dependency alignment, TypeScript check, Expo Doctor и prebuild; Gradle APK build на момент последней проверки ещё выполнялся.
 - В workflow нативного проекта Gradle запускается напрямую из-за отсутствующего wrapper JAR.
 - API 15 и API 34 эмуляторы/устройства не проверялись.
