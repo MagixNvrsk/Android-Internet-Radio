@@ -579,15 +579,105 @@ class MainActivity : AppCompatActivity() {
 
     private fun readStringSet(key: String): Set<String> = runCatching { val a = JSONArray(prefs.getString(key, "[]")); (0 until a.length()).map { a.getString(it) }.toSet() }.getOrDefault(emptySet())
 
+
     private fun showSettings() {
-        val options = arrayOf(getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark))
-        val current = prefs.getInt("theme", 0)
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.settings)
-            .setSingleChoiceItems(options, current) { dialog, which -> prefs.edit().putInt("theme", which).apply(); dialog.dismiss(); applyTheme(); scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("theme", which.toString()) } }; recreate() }
-            .setNeutralButton(R.string.visualizer_settings) { _, _ -> showVisualizerSettings() }
-            .setPositiveButton(if (prefs.getBoolean("autoconnect", false)) R.string.autoconnect_on else R.string.autoconnect_off) { _, _ -> val enabled = !prefs.getBoolean("autoconnect", false); prefs.edit().putBoolean("autoconnect", enabled).apply(); scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("autoconnect", enabled.toString()) } } }
-            .setNegativeButton(R.string.cancel, null).show()
+        val dark = isNight()
+        val bg = Color.parseColor(if (dark) "#0B0D11" else "#EFF2F6")
+        val surface = Color.parseColor(if (dark) "#12161F" else "#FFFFFF")
+        val primary = Color.parseColor(if (dark) "#F3F5F8" else "#111622")
+        val secondary = Color.parseColor(if (dark) "#A0AAB8" else "#4B5568")
+        val muted = Color.parseColor(if (dark) "#687385" else "#7C8698")
+        val line = Color.parseColor(if (dark) "#292F3A" else "#DCE2EA")
+        val accent = Color.parseColor(if (dark) "#F5A623" else "#D97706")
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(12)); setBackgroundColor(bg) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heading.addView(TextView(this).apply { text = "Настройки"; textSize = 22f; setTextColor(primary); typeface = android.graphics.Typeface.DEFAULT_BOLD })
+        heading.addView(TextView(this).apply { text = "Настройте звучание и внешний вид"; textSize = 11f; setTextColor(muted) })
+        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        val close = TextView(this).apply { text = "✕"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(secondary); setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        header.addView(close); root.addView(header)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun section(title: String, subtitle: String, content: View) {
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12)); setBackgroundDrawable(rounded(surface, 15, line)) }
+            card.addView(TextView(this).apply { text = title; textSize = 14f; setTextColor(primary); typeface = android.graphics.Typeface.DEFAULT_BOLD })
+            card.addView(TextView(this).apply { text = subtitle; textSize = 10.5f; setTextColor(muted); setPadding(0, dp(3), 0, dp(9)) })
+            card.addView(content)
+            body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(9) })
+        }
+        val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Системная", "Светлая", "Тёмная").forEachIndexed { index, label ->
+            val selectedTheme = prefs.getInt("theme", 0) == index
+            themeRow.addView(TextView(this).apply {
+                text = label; textSize = 11f; gravity = Gravity.CENTER; setPadding(dp(7), dp(9), dp(7), dp(9))
+                setTextColor(if (selectedTheme) Color.parseColor("#0B0D11") else secondary)
+                setBackgroundDrawable(rounded(if (selectedTheme) accent else bg, 10, if (selectedTheme) accent else line))
+                setOnClickListener {
+                    prefs.edit().putInt("theme", index).apply()
+                    scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("theme", index.toString()) } }
+                    applyTheme(); recreate()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+        }
+        section("Внешний вид", "Светлая, тёмная или системная цветовая схема", themeRow)
+
+        val playback = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        playback.addView(Switch(this).apply {
+            text = "Автоподключение"; textSize = 13f; setTextColor(primary); isChecked = prefs.getBoolean("autoconnect", false)
+            setOnCheckedChangeListener { _, enabled ->
+                prefs.edit().putBoolean("autoconnect", enabled).apply()
+                scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("autoconnect", enabled.toString()) } }
+            }
+        })
+        if (Build.VERSION.SDK_INT >= 19) playback.addView(Switch(this).apply {
+            text = "Усиление громкости"; textSize = 13f; setTextColor(primary); isChecked = prefs.getBoolean("boost", false)
+            setOnCheckedChangeListener { _, enabled ->
+                prefs.edit().putBoolean("boost", enabled).apply()
+                scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("boost", enabled.toString()) } }
+                if (RadioPlayerService.isRunning) startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_BOOST).putExtra(RadioPlayerService.EXTRA_BOOST, enabled))
+            }
+        })
+        section("Воспроизведение", "Поведение плеера и уровень сигнала", playback)
+
+        val audioTools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        audioTools.addView(TextView(this).apply {
+            text = "Визуализатор  ·  ${arrayOf("Спектр", "Осциллограф", "Круговой", "Частицы")[prefs.getInt("visualizer_style", 0).coerceIn(0, 3)]}"
+            textSize = 12f; setTextColor(primary); setPadding(0, dp(5), 0, dp(10))
+            setOnClickListener { showVisualizerSettings() }
+        })
+        audioTools.addView(TextView(this).apply {
+            text = "Эквалайзер  ·  ${arrayOf("Обычный", "Классика", "Танцевальный", "Хип-хоп", "Джаз", "Поп", "Рок")[prefs.getInt("eq_preset", 0).coerceIn(0, 6)]}"
+            textSize = 12f; setTextColor(primary); setPadding(0, dp(5), 0, dp(8))
+            setOnClickListener {
+                val options = arrayOf(getString(R.string.eq_normal), getString(R.string.eq_classical), getString(R.string.eq_dance), getString(R.string.eq_hiphop), getString(R.string.eq_jazz), getString(R.string.eq_pop), getString(R.string.eq_rock))
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.eq_normal)
+                    .setSingleChoiceItems(options, prefs.getInt("eq_preset", 0)) { dialog, which ->
+                        prefs.edit().putInt("eq_preset", which).apply()
+                        scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).saveSetting("eq_preset", which.toString()) } }
+                        if (RadioPlayerService.isRunning) startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_EQUALIZER).putExtra(RadioPlayerService.EXTRA_EQ_PRESET, which))
+                        dialog.dismiss()
+                    }.setNegativeButton(R.string.cancel, null).show()
+            }
+        })
+        section("Звук", "Эффекты и визуальное сопровождение", audioTools)
+
+        val catalogTools = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf("Обновить каталог" to { loadStations(true) }, "Импортировать плейлист M3U" to { launchM3uImport() }).forEach { item ->
+            catalogTools.addView(TextView(this).apply {
+                text = "›  ${item.first}"; textSize = 13f; setTextColor(accent); setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener { item.second() }
+            })
+        }
+        section("Каталог", "Радиостанции и пользовательские плейлисты", catalogTools)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(body) }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setView(root).create()
+        close.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
+
     private fun showVisualizerSettings() {
         val options = arrayOf(getString(R.string.visualizer_spectrum), getString(R.string.visualizer_wave), getString(R.string.visualizer_radial), getString(R.string.visualizer_particles))
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.visualizer_settings)
