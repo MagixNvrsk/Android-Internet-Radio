@@ -543,17 +543,40 @@ class MainActivity : AppCompatActivity() {
         override fun getItem(position: Int) = visibleStations[position]
         override fun getItemId(position: Int) = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val dark = isNight()
+            val primary = Color.parseColor(if (dark) "#F3F5F8" else "#111622")
+            val secondary = Color.parseColor(if (dark) "#A0AAB8" else "#4B5568")
+            val muted = Color.parseColor(if (dark) "#687385" else "#7C8698")
+            val line = Color.parseColor(if (dark) "#292F3A" else "#DCE2EA")
+            val accent = Color.parseColor(if (dark) "#F5A623" else "#D97706")
             val row = convertView as? LinearLayout ?: LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(10), dp(10), dp(10)); setBackgroundResource(R.drawable.station_row_background)
-                addView(ImageView(this@MainActivity).apply { id = 101; layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)); scaleType = ImageView.ScaleType.CENTER_CROP })
-                addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0); layoutParams = LinearLayout.LayoutParams(0, -2, 1f); addView(TextView(this@MainActivity).apply { id = 102; textSize = 16f; setTextColor(if (isNight()) Color.WHITE else Color.BLACK) }); addView(TextView(this@MainActivity).apply { id = 103; textSize = 12f; setTextColor(0xFF888888.toInt()) }) })
-                addView(TextView(this@MainActivity).apply { id = 104; text = "★"; textSize = 20f; setTextColor(0xFFFFB300.toInt()) })
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(11), dp(10), dp(10), dp(10))
+                addView(ImageView(this@MainActivity).apply {
+                    id = 101; layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                })
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(4), 0)
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                    addView(TextView(this@MainActivity).apply { id = 102; textSize = 14f; maxLines = 1; typeface = android.graphics.Typeface.DEFAULT_BOLD })
+                    addView(TextView(this@MainActivity).apply { id = 103; textSize = 11f; maxLines = 1 })
+                    addView(TextView(this@MainActivity).apply { id = 105; textSize = 9.5f; maxLines = 1 })
+                })
+                addView(TextView(this@MainActivity).apply { id = 104; text = "☆"; textSize = 21f; gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(dp(28), dp(42)) })
             }
             val station = getItem(position)
+            val isCurrent = miniStation?.stationuuid == station.stationuuid
+            row.setBackgroundDrawable(rounded(if (isCurrent) Color.parseColor(if (dark) "#1A202D" else "#FFF8ED") else Color.parseColor(if (dark) "#12161F" else "#FFFFFF"), 15, if (isCurrent) accent else line))
             FaviconLoader.load(station.favicon, row.findViewById(101))
-            row.findViewById<TextView>(102).text = station.name
-            row.findViewById<TextView>(103).text = station.tags?.take(70).orEmpty().ifBlank { station.country.orEmpty() }
-            row.findViewById<TextView>(104).visibility = if (favorites.contains(station.stationuuid)) View.VISIBLE else View.INVISIBLE
+            row.findViewById<TextView>(102).apply { text = station.name; setTextColor(if (isCurrent) accent else primary) }
+            row.findViewById<TextView>(103).apply { text = station.tags?.take(54).orEmpty().ifBlank { station.country.orEmpty() }; setTextColor(secondary) }
+            row.findViewById<TextView>(105).apply { text = "${station.codec} · ${station.bitrate} kbps"; setTextColor(muted) }
+            row.findViewById<TextView>(104).apply {
+                text = if (favorites.contains(station.stationuuid)) "★" else "☆"
+                setTextColor(if (favorites.contains(station.stationuuid)) accent else muted)
+            }
             return row
         }
     }
