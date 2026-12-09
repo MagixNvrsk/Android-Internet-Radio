@@ -20,7 +20,7 @@ Windows:
 gradlew.bat assembleDebug
 ```
 
-Скрипты `gradlew` / `gradlew.bat` загружают Gradle 8.7 в пользовательский Gradle cache, если дистрибутив ещё не установлен. APK после успешной сборки: `app/build/outputs/apk/debug/app-debug.apk`.
+В архиве присутствуют `gradlew`, `gradlew.bat` и `gradle-wrapper.properties`, но отсутствует `gradle/wrapper/gradle-wrapper.jar`. Поэтому wrapper пока неполный: перед сборкой нужно добавить официальный wrapper JAR для Gradle 8.7 (или восстановить wrapper командой `gradle wrapper --gradle-version 8.7`). APK после успешной сборки: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Стек и версии
 
