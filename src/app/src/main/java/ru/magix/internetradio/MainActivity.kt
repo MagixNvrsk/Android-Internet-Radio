@@ -349,13 +349,21 @@ class MainActivity : AppCompatActivity() {
     private fun openStation(station: RadioStation) {
         currentSpectrum?.release()
         selected = station
-        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(24), dp(20), dp(24), dp(20)) }
-        val icon = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(88), dp(88)); scaleType = ImageView.ScaleType.CENTER_CROP }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.parseColor(if (isNight()) "#0B0D11" else "#EFF2F6"))
+        }
+        val icon = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(104), dp(104)); scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundDrawable(rounded(Color.parseColor(if (isNight()) "#12161F" else "#FFFFFF"), 22, Color.parseColor(if (isNight()) "#292F3A" else "#DCE2EA"))) }
         FaviconLoader.load(station.favicon, icon); panel.addView(icon)
         updateMiniPlayer(station)
-        panel.addView(TextView(this).apply { text = station.name; textSize = 21f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(6)) })
-        panel.addView(TextView(this).apply { text = listOfNotNull(station.tags?.takeIf { it.isNotBlank() }, station.codec, if (station.bitrate > 0) getString(R.string.station_bitrate, station.bitrate) else null).joinToString(" · "); gravity = Gravity.CENTER; textSize = 13f })
-        val spectrum = SpectrumView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(116)); useDemo(); setStyle(prefs.getInt("visualizer_style", 0)) }
+        panel.addView(TextView(this).apply { text = station.name; textSize = 21f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(6))
+            setTextColor(Color.parseColor(if (isNight()) "#F3F5F8" else "#111622"))
+            typeface = android.graphics.Typeface.DEFAULT_BOLD })
+        panel.addView(TextView(this).apply { text = listOfNotNull(station.tags?.takeIf { it.isNotBlank() }, station.codec, if (station.bitrate > 0) getString(R.string.station_bitrate, station.bitrate) else null).joinToString(" · "); gravity = Gravity.CENTER; textSize = 13f; setTextColor(Color.parseColor(if (isNight()) "#A0AAB8" else "#4B5568")) })
+        val spectrum = SpectrumView(this).apply { layoutParams = LinearLayout.LayoutParams(-1, dp(116)); useDemo(); setStyle(prefs.getInt("visualizer_style", 0))
+            setBackgroundColor(Color.parseColor(if (isNight()) "#080A0E" else "#E3E8F0")) }
         val visualizerStyle = Spinner(this)
         visualizerStyle.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, arrayOf(getString(R.string.visualizer_spectrum), getString(R.string.visualizer_wave), getString(R.string.visualizer_radial), getString(R.string.visualizer_particles)))
         visualizerStyle.setSelection(prefs.getInt("visualizer_style", 0).coerceIn(0, 3))
@@ -377,20 +385,21 @@ class MainActivity : AppCompatActivity() {
         }
         if (station.streamUrl.startsWith("http://", true)) panel.addView(TextView(this).apply { text = getString(R.string.http_warning); setTextColor(0xFFFF9800.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) })
         lateinit var dialog: androidx.appcompat.app.AlertDialog
-        val play = Button(this).apply { text = getString(R.string.play); setOnClickListener { startPlayer(station) } }
+        val play = Button(this).apply { text = getString(R.string.play); stylePlayerButton(this, true); setOnClickListener { startPlayer(station) } }
         panel.addView(play)
         val navigation = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        navigation.addView(Button(this@MainActivity).apply { text = "|◀"; setOnClickListener { sendPlayerAction(RadioPlayerService.ACTION_PREVIOUS) } })
-        navigation.addView(Button(this@MainActivity).apply { text = "▶|"; setOnClickListener { sendPlayerAction(RadioPlayerService.ACTION_NEXT) } })
+        navigation.addView(Button(this@MainActivity).apply { text = "|◀"; stylePlayerButton(this); setOnClickListener { sendPlayerAction(RadioPlayerService.ACTION_PREVIOUS) } })
+        navigation.addView(Button(this@MainActivity).apply { text = "▶|"; stylePlayerButton(this); setOnClickListener { sendPlayerAction(RadioPlayerService.ACTION_NEXT) } })
         panel.addView(navigation)
-        val pause = Button(this).apply { text = getString(R.string.pause); setOnClickListener { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_PAUSE)) } }
+        val pause = Button(this).apply { text = getString(R.string.pause); stylePlayerButton(this); setOnClickListener { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_PAUSE)) } }
         panel.addView(pause)
-        val stop = Button(this).apply { text = getString(R.string.stop); setOnClickListener { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_STOP)); dialog.dismiss() } }
+        val stop = Button(this).apply { text = getString(R.string.stop); stylePlayerButton(this); setOnClickListener { startService(Intent(this@MainActivity, RadioPlayerService::class.java).setAction(RadioPlayerService.ACTION_STOP)); dialog.dismiss() } }
         panel.addView(stop)
-        val favorite = Button(this).apply { text = if (favorites.contains(station.stationuuid)) getString(R.string.remove_favorite) else getString(R.string.favorite); setOnClickListener { chooseFavoriteGroup(station, this) } }
+        val favorite = Button(this).apply { text = if (favorites.contains(station.stationuuid)) getString(R.string.remove_favorite) else getString(R.string.favorite); stylePlayerButton(this); setOnClickListener { chooseFavoriteGroup(station, this) } }
         panel.addView(favorite)
         val recordControl = Button(this).apply {
             text = getString(if (recordingActive) R.string.record_stop else R.string.record_start)
+            stylePlayerButton(this)
             setOnClickListener {
                 if (recordingActive) startService(Intent(this@MainActivity, RadioRecordingService::class.java).setAction(RadioRecordingService.ACTION_STOP))
                 else if (Build.VERSION.SDK_INT in 23..28 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -403,6 +412,7 @@ class MainActivity : AppCompatActivity() {
         panel.addView(recordControl)
         val sleep = Button(this).apply {
             text = getString(R.string.sleep_timer)
+            stylePlayerButton(this)
             setOnClickListener {
                 val labels = resources.getStringArray(R.array.sleep_timer_options)
                 val minutes = intArrayOf(0, 15, 30, 45, 60, 90)
@@ -436,6 +446,19 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
+
+    private fun stylePlayerButton(button: Button, primary: Boolean = false) {
+        val dark = isNight()
+        val accent = Color.parseColor(if (dark) "#F5A623" else "#D97706")
+        val surface = Color.parseColor(if (dark) "#1A202D" else "#FFFFFF")
+        val line = Color.parseColor(if (dark) "#292F3A" else "#DCE2EA")
+        button.isAllCaps = false
+        button.textSize = 13f
+        button.setTextColor(if (primary) Color.parseColor("#0B0D11") else Color.parseColor(if (dark) "#F3F5F8" else "#111622"))
+        button.setPadding(dp(14), dp(10), dp(14), dp(10))
+        button.setBackgroundDrawable(rounded(if (primary) accent else surface, 13, if (primary) accent else line))
+    }
+
     private fun sendPlayerAction(action: String) {
         val intent = Intent(this, RadioPlayerService::class.java).setAction(action)
         if (Build.VERSION.SDK_INT >= 26 && action != RadioPlayerService.ACTION_PAUSE && action != RadioPlayerService.ACTION_STOP) ContextCompat.startForegroundService(this, intent)
