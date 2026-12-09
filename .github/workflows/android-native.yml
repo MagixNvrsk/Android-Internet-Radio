@@ -43,7 +43,7 @@ jobs:
 
       - name: Build debug APK and run unit tests
         working-directory: src
-        run: gradle --no-daemon --stacktrace assembleDebug test
+        run: gradle --no-daemon --stacktrace assembleDebug testDebugUnitTest
 
       - name: Upload native APK
         uses: actions/upload-artifact@v4
