@@ -1,1 +1,1 @@
-Temporary trigger for the repository workflow that expands internetradio.zip. This file is replaced by the extracted prototype contents.
+Temporary trigger for importing the archive. This placeholder is removed when the archive is unpacked by the workflow.
