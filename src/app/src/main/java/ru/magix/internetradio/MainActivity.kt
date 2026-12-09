@@ -514,22 +514,69 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putString("favorites", JSONArray(favorites).toString()).apply()
         scope.launch { withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).setFavorite(station, added, group ?: getString(R.string.favorites)) } }
     }
+    private fun showStationCollection(title: String, stations: List<RadioStation>, subtitles: Map<String, String> = emptyMap()) {
+        val dark = isNight()
+        val bg = Color.parseColor(if (dark) "#0B0D11" else "#EFF2F6")
+        val surface = Color.parseColor(if (dark) "#12161F" else "#FFFFFF")
+        val primary = Color.parseColor(if (dark) "#F3F5F8" else "#111622")
+        val secondary = Color.parseColor(if (dark) "#A0AAB8" else "#4B5568")
+        val muted = Color.parseColor(if (dark) "#687385" else "#7C8698")
+        val line = Color.parseColor(if (dark) "#292F3A" else "#DCE2EA")
+        val accent = Color.parseColor(if (dark) "#F5A623" else "#D97706")
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(12)); setBackgroundColor(bg) }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply { text = title; textSize = 21f; setTextColor(primary); typeface = android.graphics.Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(header)
+        content.addView(TextView(this).apply { text = "${stations.size} станций"; textSize = 11f; setTextColor(muted); setPadding(0, dp(5), 0, dp(12)) })
+        val listContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (stations.isEmpty()) {
+            listContent.addView(TextView(this).apply { text = getString(R.string.favorites_empty); textSize = 14f; setTextColor(secondary); gravity = Gravity.CENTER; setPadding(dp(12), dp(30), dp(12), dp(30)) })
+        }
+        stations.forEach { station ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(11), dp(10), dp(11), dp(10)); setBackgroundDrawable(rounded(surface, 15, line))
+                setOnClickListener { startPlayer(station); collectionDialog?.dismiss() }
+            }
+            val art = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)); scaleType = ImageView.ScaleType.CENTER_CROP }
+            FaviconLoader.load(station.favicon, art); row.addView(art)
+            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(11), 0, dp(5), 0) }
+            info.addView(TextView(this).apply { text = station.name; textSize = 14f; setTextColor(primary); typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            info.addView(TextView(this).apply { text = subtitles[station.stationuuid] ?: station.tags.orEmpty(); textSize = 10.5f; setTextColor(secondary); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            info.addView(TextView(this).apply { text = "${station.codec} · ${station.bitrate} kbps"; textSize = 9.5f; setTextColor(muted) })
+            row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(TextView(this).apply { text = "▶"; textSize = 16f; setTextColor(accent); gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(dp(30), dp(40)) })
+            listContent.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(listContent) }
+        content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setView(content).setNegativeButton(R.string.cancel, null).create()
+        collectionDialog = dialog
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+    }
+
+    private var collectionDialog: androidx.appcompat.app.AlertDialog? = null
+
     private fun showFavorites() {
         scope.launch {
             val saved = withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).favoriteStations() }
-            if (saved.isEmpty()) { Toast.makeText(this@MainActivity, R.string.favorites_empty, Toast.LENGTH_SHORT).show(); return@launch }
-            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.favorites)
-                .setItems(saved.map { "${it.second} · ${it.first.name}" }.toTypedArray()) { _, which -> startPlayer(saved[which].first) }.setNegativeButton(R.string.cancel, null).show()
+            if (saved.isEmpty()) {
+                showStationCollection(getString(R.string.favorites), emptyList())
+                return@launch
+            }
+            showStationCollection(getString(R.string.favorites), saved.map { it.first }, saved.associate { it.first.stationuuid to it.second })
         }
     }
+
     private fun showHistory() {
         scope.launch {
             val recent = withContext(Dispatchers.IO) { ServiceLocator.repository(this@MainActivity).recentStations() }
-            if (recent.isEmpty()) { Toast.makeText(this@MainActivity, R.string.history_empty, Toast.LENGTH_SHORT).show(); return@launch }
-            androidx.appcompat.app.AlertDialog.Builder(this@MainActivity).setTitle(R.string.history)
-                .setItems(recent.map { it.name }.toTypedArray()) { _, which -> startPlayer(recent[which]) }.setNegativeButton(R.string.cancel, null).show()
+            showStationCollection(getString(R.string.history), recent)
         }
     }
+
     private fun readStringSet(key: String): Set<String> = runCatching { val a = JSONArray(prefs.getString(key, "[]")); (0 until a.length()).map { a.getString(it) }.toSet() }.getOrDefault(emptySet())
 
     private fun showSettings() {
