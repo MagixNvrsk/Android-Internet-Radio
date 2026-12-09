@@ -21,8 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: prototype-expo/package-lock.json
 
       - name: Unpack Expo prototype and fix project identity
         shell: bash
@@ -119,4 +117,11 @@ jobs:
           git add prototype-expo
           git commit -m "Add Expo Internet Radio prototype" || echo "No changes to commit"
           git push
-          
+
+      - name: Install dependencies and validate Expo configuration
+        working-directory: prototype-expo
+        run: |
+          npm ci --no-audit --no-fund
+          npx expo config --type public --json > /tmp/expo-config.json
+          node -e 'const c=require("/tmp/expo-config.json"); if(c.name!=="Internet Radio Prototype" || c.android.package!=="ru.magix.internetradio.prototype") process.exit(1); console.log("Expo config OK:", c.name, c.android.package)'
+
